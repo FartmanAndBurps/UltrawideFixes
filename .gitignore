@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+*.pck
+*.exe
+*.dll
+*.gdc
+*.save
+*.save.*
+*.log
+*.jsonl
+*.tar.gz
+.uwf-cruelty-squad.json
