@@ -96,6 +96,10 @@ The +50% preset passed offline regression testing at **2560×1440**, **2560×108
 
 *Corrected ultrawide with +25% camera distance.*
 
+![Corrected ultrawide with +50% camera distance](screenshots/04-ultrawide-camera-plus-50.webp)
+
+*Corrected ultrawide with +50% camera distance.*
+
 ![Corrected ultrawide with +75% camera distance](screenshots/05-ultrawide-camera-plus-75.webp)
 
 *Corrected ultrawide with +75% camera distance.*
