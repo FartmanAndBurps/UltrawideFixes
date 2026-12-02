@@ -10,3 +10,6 @@ __pycache__/
 *.jsonl
 *.tar.gz
 .uwf-cruelty-squad.json
+*.bak
+DarkSoulsII.exe*
+.uwf-ds2-*
