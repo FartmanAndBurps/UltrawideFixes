@@ -4,6 +4,13 @@ import argparse
 import hashlib
 from pathlib import Path
 import struct
+import sys
+
+if sys.platform == "win32":
+    from windows_support import open_regular
+else:
+    def open_regular(path):
+        return path.open("rb")
 
 STOCK_HASH = "3362b4eb6ef7ce767a0a2572d29f526e8816f9d5bf1b80648e252109a2a43d5b"
 MENU_PATH = b"res://Menu_Test.gdc"
@@ -15,7 +22,7 @@ STOCK_RESOURCES = {MENU_PATH, HUD_PATH, GLOBAL_SCENE}
 
 def read_resources(pack):
     resources = {}
-    with pack.open("rb") as source, pack.open("rb") as data_source:
+    with open_regular(pack) as source, open_regular(pack) as data_source:
         digest = hashlib.sha256()
         for block in iter(lambda: source.read(1024 * 1024), b""):
             digest.update(block)
