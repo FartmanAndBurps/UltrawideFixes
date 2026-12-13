@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Install or uninstall Dark Souls II SotFS Ultrawide Fix on Linux."""
+"""Install or uninstall Dark Souls II SotFS Ultrawide Fix on Linux or Windows."""
 
 import argparse
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import errno
-import fcntl
 import hashlib
 import json
 import os
@@ -13,6 +12,11 @@ import re
 import stat
 import sys
 import tempfile
+
+if os.name == "nt":
+    import windows_support
+else:
+    import fcntl
 
 APP_ID = "335300"
 BUILD = "9527516"
@@ -35,6 +39,8 @@ def digest(data):
 
 
 def read_executable(path):
+    if os.name == "nt":
+        return windows_support.read_executable(path)
     # O_NOFOLLOW also protects the final path component if it changes after lookup.
     with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as stream:
         info = os.fstat(stream.fileno())
@@ -113,6 +119,8 @@ def read_vdf(path):
 
 
 def steam_roots():
+    if os.name == "nt":
+        return windows_support.steam_roots()
     home = Path.home()
     data = Path(os.environ.get("XDG_DATA_HOME") or home / ".local/share")
     return (home / ".steam/steam", home / ".steam/root", data / "Steam",
@@ -179,6 +187,9 @@ def process_name(raw):
 
 
 def check_game_closed(proc=Path("/proc")):
+    if os.name == "nt":
+        windows_support.check_game_closed(EXE)
+        return
     # Wine commonly puts the Windows executable in comm or argv[0].
     for pid in proc.iterdir():
         if not pid.name.isdecimal():
@@ -203,7 +214,8 @@ def stage_file(game, data, mode):
         try:
             stream.write(data)
             stream.flush()
-            os.fchmod(stream.fileno(), mode)
+            if os.name != "nt":
+                os.fchmod(stream.fileno(), mode)
             os.fsync(stream.fileno())
             stream.close()
             staged_data, _ = read_executable(staged)
@@ -241,17 +253,34 @@ def report_temporary_files(game):
               file=sys.stderr)
 
 
-def status(game):
+@contextmanager
+def installer_lock(game, *, exclusive):
+    message = ("Another installer is using this game directory." if exclusive else
+               "An installer is active in this game directory. Retry status after it finishes.")
+    if os.name == "nt":
+        with ExitStack() as stack:
+            try:
+                stack.enter_context(windows_support.lock_game(game, exclusive=exclusive))
+            except BlockingIOError as error:
+                raise ValueError(message) from error
+            yield None
+        return
     descriptor = os.open(game, os.O_RDONLY | os.O_DIRECTORY)
     try:
         try:
-            fcntl.flock(descriptor, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            operation = fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH
+            fcntl.flock(descriptor, operation | fcntl.LOCK_NB)
         except BlockingIOError as error:
-            raise ValueError("An installer is active in this game directory. Retry status after it finishes.") from error
-        report_temporary_files(game)
-        return show_status(game)
+            raise ValueError(message) from error
+        yield descriptor
     finally:
         os.close(descriptor)
+
+
+def status(game):
+    with installer_lock(game, exclusive=False):
+        report_temporary_files(game)
+        return show_status(game)
 
 
 def show_status(game):
@@ -290,13 +319,34 @@ def choose_distance(action, state, distance):
     return int(answer) if answer else default
 
 
-def change_installation(game, action, distance=None, stock_backup=None):
-    descriptor = os.open(game, os.O_RDONLY | os.O_DIRECTORY)
+def commit_backup(staged, backup, live, descriptor):
+    if os.name == "nt":
+        windows_support.move_staged(staged, backup, live=live, replace=False)
+        return
+    # The link is atomic and refuses an existing path, including a symlink.
     try:
-        try:
-            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as error:
-            raise ValueError("Another installer is using this game directory.") from error
+        os.link(staged, backup)
+    except OSError as error:
+        if error.errno in (errno.EOPNOTSUPP, errno.ENOSYS, errno.EPERM, errno.EXDEV):
+            raise ValueError(
+                "Could not create the stock backup because this filesystem or mount "
+                "does not allow hard links. Use Steam's Storage settings to move the "
+                "game to a writable library on a filesystem that supports hard links."
+            ) from error
+        raise
+    os.fsync(descriptor)
+
+
+def commit_executable(staged, live, descriptor):
+    if os.name == "nt":
+        windows_support.move_staged(staged, live, live=live, replace=True)
+    else:
+        os.replace(staged, live)
+        os.fsync(descriptor)
+
+
+def change_installation(game, action, distance=None, stock_backup=None):
+    with installer_lock(game, exclusive=True) as descriptor:
         report_temporary_files(game)
         check_game_closed()
         current, mode, current_hash, state = current_state(game)
@@ -337,18 +387,7 @@ def change_installation(game, action, distance=None, stock_backup=None):
 
         if need_backup:
             with stage_file(game, stock, mode) as staged:
-                # The link is atomic and refuses an existing path, including a symlink.
-                try:
-                    os.link(staged, backup)
-                except OSError as error:
-                    if error.errno in (errno.EOPNOTSUPP, errno.ENOSYS, errno.EPERM, errno.EXDEV):
-                        raise ValueError(
-                            "Could not create the stock backup because this filesystem or mount "
-                            "does not allow hard links. Use Steam's Storage settings to move the "
-                            "game to a writable library on a filesystem that supports hard links."
-                        ) from error
-                    raise
-                os.fsync(descriptor)
+                commit_backup(staged, backup, game / EXE, descriptor)
             verify_stock(read_executable(backup)[0], backup)
 
         if expected != current_hash:
@@ -356,15 +395,12 @@ def change_installation(game, action, distance=None, stock_backup=None):
                 if current_state(game)[2] != current_hash:
                     raise ValueError("The live executable changed during staging.")
                 check_game_closed()
-                os.replace(staged, game / EXE)
-                os.fsync(descriptor)
+                commit_executable(staged, game / EXE, descriptor)
             if current_state(game)[2] != expected:
                 raise ValueError(f"Final verification failed. Verified stock backup: {backup}")
 
         print(f"{preset_label('vanilla' if action == 'uninstall' else distance)} verified in {game}")
         print(f"Stock backup retained at {backup}")
-    finally:
-        os.close(descriptor)
 
 
 def main(argv=None):

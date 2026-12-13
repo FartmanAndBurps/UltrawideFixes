@@ -1,4 +1,6 @@
-# Dark Souls II SotFS Ultrawide Fix v1.0.0
+# Dark Souls II SotFS Ultrawide Fix
+
+Windows installer instructions apply to this development branch. The published v1.0.0 installer supports Linux with Proton.
 
 ![Majula in corrected ultrawide with +50% camera distance](screenshots/04-ultrawide-camera-plus-50.webp)
 
@@ -10,25 +12,29 @@ Enables native fullscreen Hor+ rendering at 21:9 and 32:9, with 16:9 preserved. 
 
 ## Requirements
 
-- Dark Souls II: Scholar of the First Sin on Linux Steam and Proton, App ID **335300**, Steam build **9527516**, game version **1.03**, regulations **2.02**.
-- Python **3.10 or later**, write access to the game directory, and a filesystem supporting same-directory hard links and atomic replacement. The installer uses the standard library.
+- Dark Souls II: Scholar of the First Sin on Steam, App ID **335300**, Steam build **9527516**, game version **1.03**, regulations **2.02**. The installer supports Linux with Proton and native Windows.
+- Python **3.10 or later** and write access to the game directory. Linux requires a filesystem that supports hard links and atomic replacement. Windows requires a local NTFS library writable by your normal account. The installer uses the Python standard library.
 - Close the game before installing, changing camera distance or uninstalling. Keep it closed until the command finishes.
 
 ## Install
 
-Verify the archive against the accompanying checksum, then extract it. Run the following from the extracted directory.
+Verify the archive against the accompanying checksum, then extract it. Use these commands from the extracted directory on Linux.
 
 ```sh
 sha256sum -c SHA256SUMS
 python3 install.py install
 ```
 
-The installer discovers native and Flatpak Steam libraries and uses the game's Steam manifest to locate the executable. If there are multiple installations, it offers a selection in an interactive terminal. To select a path manually, use **Manage → Browse local files** in Steam and pass that directory or its `Game` subdirectory.
+On Windows, run the installer in PowerShell with your normal user account. Use `Get-FileHash -Algorithm SHA256` to verify the downloaded archive and the extracted files against their checksum manifests. Run `py -3 install.py install` from the extracted directory.
+
+The installer discovers native and Flatpak Steam libraries on Linux and uses Steam’s registry entries and standard installation path on Windows. The Steam manifest identifies the executable in each library. If there are multiple installations, the installer offers a selection in an interactive terminal. To select a path manually, use **Manage → Browse local files** in Steam and pass that directory or its `Game` subdirectory.
 
 ```sh
 game="/path/to/SteamLibrary/steamapps/common/Dark Souls II Scholar of the First Sin"
 python3 install.py install "$game"
 ```
+
+On Windows, for example, run `py -3 install.py install "D:\Steam Library\steamapps\common\Dark Souls II Scholar of the First Sin"`. Use `py -3` in place of `python3` in the remaining examples.
 
 Press Enter at the camera selection prompt to use the recommended **+50%** preset. Installation without a terminal also defaults to +50%. Pass `--distance 0` for stock camera distance while keeping the ultrawide fixes.
 
@@ -72,6 +78,8 @@ If the verified backup is missing or the installed executable is unrecognised, c
 
 After an interrupted run, `status` and installer actions report possible leftovers named `.uwf-ds2-*` in the game directory. The installer leaves existing files with that prefix in place. Review their paths before moving any confirmed leftovers.
 
+On Windows, the installer keeps a small `.uwf-sotfs.lock` file so concurrent runs use the same lock. Windows releases the lock when the process exits, including after an interruption. If a normal Windows account cannot write to the library, use a Steam library writable by that account. The installer rejects executable permission changes and sharing conflicts.
+
 ## Tested configuration and known limitations
 
 The +50% preset passed offline regression testing at **2560×1440**, **2560×1080** and **5120×1440** on Fedora KDE Wayland with Steam and Proton. Testing covered gameplay rendering, UI proportions, camera collision in confined spaces and doorways, lock-on and release, bonfire travel, mouse and controller navigation, and save persistence after quitting and relaunching. All four camera presets passed visual gameplay testing at 5120×1440. The installed release build passed its final offline gameplay launch after a fresh install. Testing used Fedora 44, KDE Plasma on Wayland, Steam with Proton, and an AMD Radeon RX 7900 XTX.
@@ -114,7 +122,7 @@ The +50% preset passed offline regression testing at **2560×1440**, **2560×108
 
 ## Installer tests
 
-Run `python3 -m unittest -v` from the directory containing `install.py` and `test_install.py`. The tests use temporary directories. To also verify all four frozen SHA-256s in a disposable install, supply the path to your own verified stock executable.
+Run `python3 -m unittest -v` on Linux or `py -3 -m unittest -v` on Windows from the directory containing `install.py` and `test_install.py`. The tests use temporary directories. To also verify all four frozen SHA-256s in a disposable install, supply the path to your own verified stock executable.
 
 ```sh
 DS2_TEST_STOCK="/path/to/original-stock.exe" python3 -m unittest -v
