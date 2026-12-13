@@ -2,7 +2,7 @@
 """Select a camera distance for Dark Souls Remastered Steam build 10943698."""
 
 import argparse
-import fcntl
+from contextlib import contextmanager
 import hashlib
 import os
 from pathlib import Path
@@ -13,8 +13,16 @@ import sys
 import tempfile
 import zlib
 
+if os.name == "nt":
+    import windows_support
+else:
+    import fcntl
+
 
 ARCHIVE_PATH = Path("param/GameParam/GameParam.parambnd.dcx")
+LOCK_NAME = ".uwf-dsr-camera.lock"
+GAME_NAME = "Dark Souls Remastered"
+GAME_EXE = "DarkSoulsRemastered.exe"
 STOCK_SHA256 = "cc4a81cc87f028534d965c908a8aa7dba2f9e235ac30f5e72ddf6bb45dc7b5ab"
 DCX_HEADER_SIZE = 0x4C
 DCX_PAYLOAD_SIZES = 0x1C
@@ -73,47 +81,101 @@ def make_preset(stock_archive, stock_data, preset):
     return bytes(header) + compressed
 
 
-def write_verified(path, data, metadata, *, previous=None, preserve_times=False):
+@contextmanager
+def archive_lock(directory, *, exclusive):
+    if os.name == "nt":
+        with windows_support.lock_game(directory, lock_name=LOCK_NAME, exclusive=exclusive):
+            yield
+    else:
+        descriptor = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH)
+            yield
+        finally:
+            os.close(descriptor)
+
+
+def check_game_closed():
+    if os.name == "nt":
+        windows_support.check_game_closed(GAME_EXE, game_name=GAME_NAME)
+        return
+    # Linux process names from /proc are limited to 15 characters.
+    process = subprocess.run(["pgrep", "-ix", GAME_EXE[:15]], stdout=subprocess.DEVNULL, check=False)
+    if process.returncode == 0:
+        raise ValueError(f"Close {GAME_NAME} before changing presets.")
+    if process.returncode != 1:
+        raise ValueError(f"Could not check whether {GAME_NAME} is running.")
+
+
+def read_archive(path):
+    if os.name == "nt":
+        return windows_support.read_regular(path)
+    try:
+        descriptor = os.open(path, os.O_RDONLY | os.O_NOATIME)
+    except PermissionError:
+        # A writable Steam library can still contain files owned by another user.
+        descriptor = os.open(path, os.O_RDONLY)
+    with os.fdopen(descriptor, "rb") as stream:
+        metadata = os.fstat(stream.fileno())
+        return stream.read(), metadata
+
+
+def write_verified(path, data, metadata, *, live, previous=None):
+    if os.name == "nt" and path.parent != live.parent:
+        windows_support.require_local_ntfs(path.parent)
     descriptor, name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
     temporary = Path(name)
     try:
         with os.fdopen(descriptor, "wb") as handle:
-            os.fchmod(handle.fileno(), stat.S_IMODE(metadata.st_mode))
+            if os.name != "nt":
+                os.fchmod(handle.fileno(), stat.S_IMODE(metadata.st_mode))
             handle.write(data)
             handle.flush()
             os.fsync(handle.fileno())
-        if preserve_times:
-            os.utime(temporary, ns=(metadata.st_atime_ns, metadata.st_mtime_ns))
-        if temporary.read_bytes() != data:
+        if read_archive(temporary)[0] != data:
             raise OSError(f"Staged archive verification failed for {path}.")
+        times = metadata.st_atime_ns, metadata.st_mtime_ns
+        os.utime(temporary, ns=times)
 
-        if previous is None:
+        if previous is not None:
+            check_game_closed()
+            if read_archive(path)[0] != previous:
+                raise OSError(f"The installed archive changed during the operation: {path}")
+        if os.name == "nt":
+            windows_support.move_staged(temporary, path, live=live, replace=previous is not None)
+        elif previous is None:
             # Create the backup only if no file already exists at that path.
             os.link(temporary, path)
         else:
-            if path.read_bytes() != previous:
-                raise OSError(f"The installed archive changed during the operation: {path}")
             os.replace(temporary, path)
-        if path.read_bytes() != data:
+        if read_archive(path)[0] != data:
             raise OSError(f"Written archive verification failed for {path}.")
-        directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            os.fsync(directory)
-        finally:
-            os.close(directory)
+        if path.stat().st_atime_ns != times[0]:
+            os.utime(path, ns=times)
+        if os.name != "nt":
+            directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(directory)
+            finally:
+                os.close(directory)
     finally:
         temporary.unlink(missing_ok=True)
 
 
 def select(archive, backup, selection):
-    if archive.is_symlink() or not archive.is_file():
+    if os.name != "nt" and (archive.is_symlink() or not archive.is_file()):
         raise ValueError(f"Expected a regular GameParam archive at {archive}.")
     if backup.resolve() == archive.resolve():
         raise ValueError("The stock backup must be a separate file from the installed archive.")
 
-    installed = archive.read_bytes()
-    backup_exists = backup.exists()
-    stock = backup.read_bytes() if backup_exists else installed
+    installed, metadata = read_archive(archive)
+    try:
+        stock, stock_metadata = read_archive(backup)
+    except FileNotFoundError:
+        backup_exists = False
+        stock, stock_metadata = installed, metadata
+    else:
+        backup_exists = True
     if sha256(stock) != STOCK_SHA256:
         if backup_exists:
             raise ValueError(f"The stock backup failed SHA-256 verification: {backup}")
@@ -123,24 +185,17 @@ def select(archive, backup, selection):
     if selection == "status" or (selection == current and (current != "stock" or installed == stock)):
         return current, installed
 
-    process = subprocess.run(["pgrep", "-ix", "DarkSoulsRemast"], stdout=subprocess.DEVNULL, check=False)
-    if process.returncode == 0:
-        raise ValueError("Close Dark Souls Remastered before changing presets.")
-    if process.returncode != 1:
-        raise ValueError("Could not check whether Dark Souls Remastered is running.")
+    check_game_closed()
 
     candidate = make_preset(stock, stock_data, selection)
     if identify(candidate, stock, stock_data) != selection:
         raise ValueError("The repacked archive failed preset verification.")
 
-    metadata = archive.stat()
     if not backup_exists:
-        write_verified(backup, stock, metadata, preserve_times=True)
-        if sha256(backup.read_bytes()) != STOCK_SHA256:
-            raise OSError(f"The new stock backup failed SHA-256 verification: {backup}")
-    restore_stock = selection == "stock"
-    write_verified(archive, candidate, backup.stat() if restore_stock else metadata,
-                   previous=installed, preserve_times=restore_stock)
+        # The stock hash was checked above and write_verified compares every byte.
+        write_verified(backup, stock, stock_metadata, live=archive)
+    write_verified(archive, candidate, stock_metadata if selection == "stock" else metadata,
+                   live=archive, previous=installed)
     return selection, candidate
 
 
@@ -154,12 +209,8 @@ def main():
     archive = args.game_dir.expanduser() / ARCHIVE_PATH
     backup = args.backup.expanduser() if args.backup else archive.with_suffix(".dcx.camera-stock")
     try:
-        directory = os.open(archive.parent, os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            fcntl.flock(directory, fcntl.LOCK_SH if args.preset == "status" else fcntl.LOCK_EX)
+        with archive_lock(archive.parent, exclusive=args.preset != "status"):
             preset, data = select(archive, backup, args.preset)
-        finally:
-            os.close(directory)
     except (OSError, ValueError, struct.error, zlib.error) as error:
         print(f"Camera presets: {error}", file=sys.stderr)
         return 1
