@@ -1,6 +1,4 @@
-# Dark Souls II SotFS Ultrawide Fix
-
-Windows installer instructions apply to this development branch. The published v1.0.0 installer supports Linux with Proton.
+# Dark Souls II SotFS Ultrawide Fix v1.1.0-rc1
 
 ![Majula in corrected ultrawide with +50% camera distance](screenshots/04-ultrawide-camera-plus-50.webp)
 
@@ -78,9 +76,11 @@ If the verified backup is missing or the installed executable is unrecognised, c
 
 After an interrupted run, `status` and installer actions report possible leftovers named `.uwf-ds2-*` in the game directory. The installer leaves existing files with that prefix in place. Review their paths before moving any confirmed leftovers.
 
-On Windows, the installer keeps a small `.uwf-sotfs.lock` file so concurrent runs use the same lock. Windows releases the lock when the process exits, including after an interruption. If a normal Windows account cannot write to the library, use a Steam library writable by that account. The installer rejects executable permission changes and sharing conflicts.
+On Windows, the installer keeps a small `.uwf-sotfs.lock` file so concurrent runs use the same lock. Windows releases the lock when the process exits, including after an interruption. Use a Steam library writable by your normal account. The installer stops if Windows reports a sharing conflict or if a new file in the game directory would receive a different access control list from the live executable.
 
 ## Tested configuration and known limitations
+
+**Native Windows gameplay is untested.** The Windows installer has been exercised as a non-elevated user on a Windows 11 NTFS VM. The gameplay and ultrawide results below are from Linux with Proton.
 
 The +50% preset passed offline regression testing at **2560×1440**, **2560×1080** and **5120×1440** on Fedora KDE Wayland with Steam and Proton. Testing covered gameplay rendering, UI proportions, camera collision in confined spaces and doorways, lock-on and release, bonfire travel, mouse and controller navigation, and save persistence after quitting and relaunching. All four camera presets passed visual gameplay testing at 5120×1440. The installed release build passed its final offline gameplay launch after a fresh install. Testing used Fedora 44, KDE Plasma on Wayland, Steam with Proton, and an AMD Radeon RX 7900 XTX.
 
@@ -126,6 +126,13 @@ Run `python3 -m unittest -v` on Linux or `py -3 -m unittest -v` on Windows from 
 
 ```sh
 DS2_TEST_STOCK="/path/to/original-stock.exe" python3 -m unittest -v
+```
+
+On Windows, point `DS2_TEST_STOCK` at a private, checksum-verified stock copy.
+
+```powershell
+$env:DS2_TEST_STOCK = 'C:\path\to\original-stock.exe'
+py -3 -m unittest -v
 ```
 
 This archive contains original installer code, patch data and documentation under the MIT licence. The installer generates the patched executable from your local game files.

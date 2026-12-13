@@ -386,6 +386,29 @@ install.change_installation(Path(sys.argv[2]), "install", 50)
         self.assertFalse(self.backup.exists())
         self.assert_game_files(self.exe)
 
+    @unittest.skipUnless(WINDOWS, "Windows volume validation")
+    def test_windows_requires_local_ntfs_before_creating_lock_or_backup(self):
+        windows_support._require_local_ntfs(self.game)
+        kernel = windows_support.kernel
+
+        def non_ntfs(_volume, _label, _label_length, _serial, _limit,
+                     _flags, filesystem, _filesystem_length):
+            filesystem.value = "exFAT"
+            return True
+
+        with patch.object(kernel, "GetDriveTypeW", return_value=4):  # DRIVE_REMOTE
+            with self.assertRaisesRegex(ValueError, "local NTFS"):
+                install.status(self.game)
+            with self.assertRaisesRegex(ValueError, "local NTFS"):
+                self.change("install", 50)
+        with patch.object(kernel, "GetVolumeInformationW", side_effect=non_ntfs):
+            with self.assertRaisesRegex(ValueError, "local NTFS"):
+                install.status(self.game)
+            with self.assertRaisesRegex(ValueError, "local NTFS"):
+                self.change("install", 50)
+        self.assertEqual(self.exe.read_bytes(), self.stock)
+        self.assertEqual(set(self.game.iterdir()), {self.exe})
+
     @unittest.skipUnless(WINDOWS, "Windows directory reparse points")
     def test_windows_reparse_point_cannot_be_a_backup(self):
         target = self.root / "junction target"
@@ -503,6 +526,7 @@ class FrozenReleaseTests(unittest.TestCase):
     def test_frozen_patch_data_and_cli_roundtrip(self):
         original = Path(os.environ["DS2_TEST_STOCK"])
         stock = original.read_bytes()
+        self.assertEqual(install.digest(stock), install.STOCK_HASH)
         with tempfile.TemporaryDirectory() as directory, contextlib.redirect_stdout(io.StringIO()):
             root = Path(directory)
             game = root / "Game"
@@ -519,6 +543,7 @@ class FrozenReleaseTests(unittest.TestCase):
                 self.assertEqual(install.main([args[0], str(root), *args[1:]]), 0)
                 self.assertEqual(install.digest(exe.read_bytes()), expected)
                 self.assertEqual((game / install.BACKUP).read_bytes(), stock)
+            self.assertEqual(exe.read_bytes(), stock)
             self.assertEqual(install.main(["status", str(game)]), 0)
         self.assertEqual(original.read_bytes(), stock)
 
