@@ -356,4 +356,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (OSError, ValueError, struct.error) as error:
+        raise SystemExit(f"Error: {error}") from None

@@ -16,6 +16,8 @@ import time
 EXE, STOCK = "crueltysquad.exe", "crueltysquad.pck"
 PACK, BOOTSTRAP, OVERRIDE = "uwf_presets.pck", "uwf_presets_bootstrap.gd", "override.cfg"
 MANIFEST, LOCK = ".uwf-cruelty-squad.json", ".uwf-cruelty-squad.lock"
+OWNED = (MANIFEST, PACK, BOOTSTRAP, OVERRIDE)
+PUBLISHED_PACK_HASH = "db758f6834f5f794d0fd5e03ad75cc649aca5a28983cedee4e1fc29d52ffbe57"
 STOCK_HASHES = {
     EXE: "402486c5f096d311ca77913e4c4bdb188485665f255f900f16efb1b7f1dff0e3",
     STOCK: "3362b4eb6ef7ce767a0a2572d29f526e8816f9d5bf1b80648e252109a2a43d5b",
@@ -78,10 +80,14 @@ def check_stock(fixture, game, initial, *, restored):
         assert {file.name for file in game.iterdir()} == set(STOCK_HASHES)
 
 
-def exercise(source, fixture, scratch, *, published=False):
+def exercise(source, fixture, scratch, *, published=False, legacy=None, acl_principal=None):
     assert {name: digest(fixture / name) for name in STOCK_HASHES} == STOCK_HASHES
     game = scratch / "steamapps/common/Cruelty Squad - caf\N{LATIN SMALL LETTER E WITH ACUTE} 日本"
     game.mkdir(parents=True)
+    if acl_principal:
+        icacls = Path(os.environ["SystemRoot"]) / "System32/icacls.exe"
+        subprocess.run([icacls, game, "/grant", f"{acl_principal}:(OI)(CI)(RX)"], check=True,
+                       capture_output=True)
     initial = {}
     for name in STOCK_HASHES:
         path = game / name
@@ -170,6 +176,8 @@ def exercise(source, fixture, scratch, *, published=False):
             stream.seek(-1, os.SEEK_END)
             stream.write(bytes([original[0] ^ 1]))
         cli(f"reject_modified_{name}", "install", game, *explicit, status=1, message=message)
+        if not published:
+            assert "Traceback" not in report["events"][f"reject_modified_{name}"]["stderr"]
         assert {file.name for file in game.iterdir()} == set(STOCK_HASHES)
         with path.open("r+b") as stream:
             stream.seek(-1, os.SEEK_END)
@@ -177,13 +185,66 @@ def exercise(source, fixture, scratch, *, published=False):
         _, _, mtime = initial[name]
         os.utime(path, ns=(path.stat().st_atime_ns, mtime))
 
-    cli("install", "install", game, *explicit, message="Installed")
+    if legacy is not None:
+        for name in OWNED:
+            shutil.copyfile(legacy / name, game / name)
+        legacy_manifest = json.loads((game / MANIFEST).read_text(encoding="utf-8"))
+        assert legacy_manifest["package"] == "cruelty-squad-ultrawide/1.0.0"
+        assert legacy_manifest["files"] == {name: digest(game / name) for name in OWNED[1:]}
+        cli("refuse_overwrite_v1_0_0", "install", game, *explicit, status=1, message="Conflicting files")
+        for name in OWNED:
+            compare_bytes(legacy / name, game / name)
+        cli("uninstall_published_v1_0_0", "uninstall", game, message="Uninstalled cruelty-squad-ultrawide/1.0.0")
+        check_stock(fixture, game, initial, restored=True)
+        report["legacy_removed_byte_exact"] = True
+
+    if WINDOWS:
+        # Introduce a conflicting override after the other sidecars were published.
+        collision = """
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import install
+rename = Path.rename
+def conflict(self, target):
+    if target.name == install.OVERRIDE:
+        with target.open("xb") as stream:
+            stream.write(b"late foreign override")
+    return rename(self, target)
+Path.rename = conflict
+sys.argv = ["install.py", "install", sys.argv[2]]
+install.main()
+"""
+        child = subprocess.run([sys.executable, "-B", "-c", collision, source, game],
+                               capture_output=True, encoding="utf-8", timeout=45,
+                               env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+        report["events"]["late_publish_conflict_rolled_back"] = {
+            "exit": child.returncode, "stdout": child.stdout, "stderr": child.stderr
+        }
+        assert child.returncode == 1, child
+        assert {file.name for file in game.iterdir()} == {*STOCK_HASHES, OVERRIDE}
+        assert (game / OVERRIDE).read_bytes() == b"late foreign override"
+        (game / OVERRIDE).unlink()
+
+    version = "1.0.0" if published else "1.1.0"
+    cli("install", "install", game, *explicit, message=f"Installed cruelty-squad-ultrawide/{version}")
     check_stock(fixture, game, initial, restored=False)
     assert set(path.name for path in game.iterdir()) == {*STOCK_HASHES, PACK, BOOTSTRAP, OVERRIDE, MANIFEST}
     ownership = json.loads((game / MANIFEST).read_text(encoding="utf-8"))
-    assert ownership == {"package": "cruelty-squad-ultrawide/1.0.0", "files": {
+    assert ownership == {"package": f"cruelty-squad-ultrawide/{version}", "files": {
         name: digest(game / name) for name in (PACK, BOOTSTRAP, OVERRIDE)
     }}
+    assert ownership["files"][PACK] == PUBLISHED_PACK_HASH
+    if legacy is not None:
+        compare_bytes(game / PACK, legacy / PACK)
+        report["migration_pack_byte_equal"] = True
+    if acl_principal:
+        report["icacls"] = {
+            name: subprocess.check_output([icacls, game / name], encoding="oem")
+            for name in (EXE, *OWNED)
+        }
+        assert all(f"{acl_principal}:(I)(RX)".casefold() in record.casefold()
+                   for record in report["icacls"].values())
     override = (game / OVERRIDE).read_bytes().decode("utf-8")
     assert override == '[autoload]\nMod=' + json.dumps('*' + expected_path, ensure_ascii=False) + '\n', override
     compare_bytes(game / BOOTSTRAP, source / BOOTSTRAP)
@@ -219,9 +280,11 @@ def main():
     parser.add_argument("fixture", type=Path, help="private folder containing the genuine stock PCK and executable")
     parser.add_argument("--source", type=Path, default=Path(__file__).parent)
     parser.add_argument("--published", action="store_true", help="compare the published Linux installer")
+    parser.add_argument("--legacy-sidecars", type=Path, help="directory installed by the published v1.0.0 installer")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="uwf-cruelty-squad-test-") as temporary:
-        result = exercise(args.source.resolve(), args.fixture.resolve(), Path(temporary).resolve(), published=args.published)
+        result = exercise(args.source.resolve(), args.fixture.resolve(), Path(temporary).resolve(),
+                          published=args.published, legacy=args.legacy_sidecars)
     print(json.dumps(result, indent=2))
 
 

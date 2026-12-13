@@ -23,9 +23,9 @@ EXE = "crueltysquad.exe"
 GAME_EXE_HASH = "402486c5f096d311ca77913e4c4bdb188485665f255f900f16efb1b7f1dff0e3"
 MANIFEST = ".uwf-cruelty-squad.json"
 LOCK = ".uwf-cruelty-squad.lock"
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 PACKAGE_ID = f"cruelty-squad-ultrawide/{VERSION}"
-LEGACY_PACKAGE_ID = "cruelty-squad-ultrawide/rc2"
+SUPPORTED_PACKAGES = {PACKAGE_ID, "cruelty-squad-ultrawide/1.0.0", "cruelty-squad-ultrawide/rc2"}
 PACK, BOOTSTRAP, OVERRIDE = "uwf_presets.pck", "uwf_presets_bootstrap.gd", "override.cfg"
 MANAGED = (PACK, BOOTSTRAP, OVERRIDE)
 CONFLICTS = {MANIFEST, *MANAGED, "modloader.gd", "modloader.gdc", "mods"}
@@ -92,6 +92,25 @@ def proton_path(path, prefix):
     return f"{drive}/{relative.as_posix()}"
 
 
+def publish_windows(source, destination):
+    with source.open("rb") as staged:
+        output = tempfile.NamedTemporaryFile(
+            dir=destination.parent, prefix="uwf-cruelty-squad-", suffix=".tmp", delete=False
+        )
+        temporary = Path(output.name)
+        try:
+            with output:
+                shutil.copyfileobj(staged, output)
+                output.flush()
+                os.fsync(output.fileno())
+            # A sibling inherits the game directory ACL. Windows rename keeps
+            # that ACL and fails if the destination has appeared in the meantime.
+            temporary.rename(destination)
+        except BaseException:
+            temporary.unlink(missing_ok=True)
+            raise
+
+
 def install(game, prefix=None):
     conflicts = sorted(
         path.name for path in game.iterdir()
@@ -105,7 +124,7 @@ def install(game, prefix=None):
     bootstrap = game / BOOTSTRAP
     bootstrap_path = bootstrap.as_posix() if WINDOWS else proton_path(bootstrap, prefix)
     override = "[autoload]\nMod=" + json.dumps("*" + bootstrap_path, ensure_ascii=False) + "\n"
-    with tempfile.TemporaryDirectory(prefix="uwf-cruelty-squad-", dir=game if WINDOWS else None) as directory:
+    with tempfile.TemporaryDirectory(prefix="uwf-cruelty-squad-") as directory:
         staged = Path(directory)
         subprocess.run(
             [sys.executable, str(SOURCE / "build_presets.py"),
@@ -128,10 +147,7 @@ def install(game, prefix=None):
                 destination = game / name
                 source_path = staged / name
                 if WINDOWS:
-                    with source_path.open("r+b") as output:
-                        os.fsync(output.fileno())
-                    # Windows rename fails if the destination already exists.
-                    source_path.rename(destination)
+                    publish_windows(source_path, destination)
                     created.append(destination)
                 else:
                     with source_path.open("rb") as source, destination.open("xb") as output:
@@ -158,7 +174,7 @@ def uninstall(game):
     except FileNotFoundError:
         raise ValueError("No Ultrawide Fix ownership manifest found. No files were removed.") from None
     package = manifest.get("package") if isinstance(manifest, dict) else None
-    if package not in (PACKAGE_ID, LEGACY_PACKAGE_ID):
+    if not isinstance(package, str) or package not in SUPPORTED_PACKAGES:
         raise ValueError("Unrecognized ownership manifest. No files were removed.")
     files = manifest.get("files")
     if not isinstance(files, dict) or files.keys() != set(MANAGED) or any(

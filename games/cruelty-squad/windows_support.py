@@ -24,6 +24,8 @@ FILE_TYPE_DISK = 1
 ERROR_SHARING_VIOLATION = 32
 ERROR_FILE_EXISTS = 80
 ERROR_ALREADY_EXISTS = 183
+DRIVE_REMOVABLE = 2
+DRIVE_FIXED = 3
 INVALID_HANDLE = ctypes.c_void_p(-1).value
 
 kernel = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -40,6 +42,12 @@ kernel.GetFileInformationByHandleEx.argtypes = (
 kernel.SetFileTime.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.FILETIME),
                                ctypes.POINTER(wintypes.FILETIME), ctypes.POINTER(wintypes.FILETIME))
 kernel.GetSystemDirectoryW.argtypes = (wintypes.LPWSTR, wintypes.UINT)
+kernel.GetVolumePathNameW.argtypes = (wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.DWORD)
+kernel.GetDriveTypeW.argtypes = (wintypes.LPCWSTR,)
+kernel.GetVolumeInformationW.argtypes = (
+    wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.DWORD, wintypes.LPDWORD,
+    wintypes.LPDWORD, wintypes.LPDWORD, wintypes.LPWSTR, wintypes.DWORD,
+)
 
 
 def _file_attributes(handle):
@@ -90,8 +98,22 @@ def open_regular(path):
         yield stream
 
 
+def require_local_ntfs(directory):
+    volume = ctypes.create_unicode_buffer(32768)
+    if not kernel.GetVolumePathNameW(str(directory), volume, len(volume)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    if kernel.GetDriveTypeW(volume.value) not in (DRIVE_FIXED, DRIVE_REMOVABLE):
+        raise ValueError(f"Use a local NTFS directory on Windows: {directory}")
+    filesystem = ctypes.create_unicode_buffer(32)
+    if not kernel.GetVolumeInformationW(volume.value, None, 0, None, None, None, filesystem, len(filesystem)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    if filesystem.value != "NTFS":
+        raise ValueError(f"Use a local NTFS directory on Windows: {directory}")
+
+
 @contextmanager
 def lock_game(directory, lock_name):
+    require_local_ntfs(directory)
     # CREATE_NEW prevents deleting an existing file or following a link. Windows
     # removes this lock when its handle closes, including on process termination.
     try:
