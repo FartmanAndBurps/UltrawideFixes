@@ -421,7 +421,8 @@ class DiscoveryTests(unittest.TestCase):
                 (game / install.EXE).touch()
                 (steamapps / "appmanifest_335300.acf").write_text(
                     '"AppState" { "appid" "335300" "installdir" "Scholar of the First Sin" }', encoding="utf-8")
-                games.append(game)
+                # Windows can supply TEMP as an 8.3 alias. Compare canonical paths.
+                games.append(game.resolve(strict=True))
             modern = str(root / "Other Library 雪").replace("\\", "\\\\")
             legacy = str(root / "Legacy Library").replace("\\", "\\\\")
             (steam / "steamapps/libraryfolders.vdf").write_text(
@@ -485,7 +486,7 @@ class DiscoveryTests(unittest.TestCase):
                 (game / install.EXE).touch()
                 (library / "steamapps/appmanifest_335300.acf").write_text(
                     '"AppState" { "appid" "335300" "installdir" "SotFS" }', encoding="utf-8")
-                games.append(game)
+                games.append(game.resolve(strict=True))
             with patch.object(registry, "OpenKey") as open_key, patch.object(
                 registry, "QueryValueEx", side_effect=((user_steam, registry.REG_SZ),
                     (machine_steam, registry.REG_SZ), FileNotFoundError())
