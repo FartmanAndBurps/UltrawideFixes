@@ -1,4 +1,4 @@
-# Dark Souls II SotFS Ultrawide Fix v1.1.0-rc1
+# Dark Souls II SotFS Ultrawide Fix v1.1.0
 
 ![Majula in corrected ultrawide with +50% camera distance](screenshots/04-ultrawide-camera-plus-50.webp)
 
@@ -16,14 +16,14 @@ Enables native fullscreen Hor+ rendering at 21:9 and 32:9, with 16:9 preserved. 
 
 ## Install
 
-Verify the archive against the accompanying checksum, then extract it. Use these commands from the extracted directory on Linux.
+The ZIP and tar.gz contain the same installer. Verify your download against its entry in the release `SHA256SUMS`, then extract it. Each archive contains a second `SHA256SUMS` for the extracted files. Use these commands from the extracted directory on Linux.
 
 ```sh
 sha256sum -c SHA256SUMS
 python3 install.py install
 ```
 
-On Windows, run the installer in PowerShell with your normal user account. Use `Get-FileHash -Algorithm SHA256` to verify the downloaded archive and the extracted files against their checksum manifests. Run `py -3 install.py install` from the extracted directory.
+On Windows, run the installer in PowerShell with your normal user account. Use `Get-FileHash -Algorithm SHA256` to verify the downloaded archive and the extracted files against their corresponding checksum manifests. Run `py -3 install.py install` from the extracted directory.
 
 The installer discovers native and Flatpak Steam libraries on Linux and uses Steam’s registry entries and standard installation path on Windows. The Steam manifest identifies the executable in each library. If there are multiple installations, the installer offers a selection in an interactive terminal. To select a path manually, use **Manage → Browse local files** in Steam and pass that directory or its `Game` subdirectory.
 
@@ -76,13 +76,13 @@ If the verified backup is missing or the installed executable is unrecognised, c
 
 After an interrupted run, `status` and installer actions report possible leftovers named `.uwf-ds2-*` in the game directory. The installer leaves existing files with that prefix in place. Review their paths before moving any confirmed leftovers.
 
-On Windows, the installer keeps a small `.uwf-sotfs.lock` file so concurrent runs use the same lock. Windows releases the lock when the process exits, including after an interruption. Use a Steam library writable by your normal account. The installer stops if Windows reports a sharing conflict or if a new file in the game directory would receive a different access control list from the live executable.
+On Windows, the installer keeps a small `.uwf-sotfs.lock` file so concurrent runs use the same lock. Windows releases the lock when the process exits, including after an interruption. The installer stops if Windows reports a sharing conflict or the staged file has a different discretionary access control list (DACL) from the live executable. Custom per-file ACLs or `CREATOR OWNER` inheritance for a file created by another account can cause this mismatch. The current executable stays intact on refusal.
 
 ## Tested configuration and known limitations
 
-**Native Windows gameplay is untested.** The Windows installer has been exercised as a non-elevated user on a Windows 11 NTFS VM. The gameplay and ultrawide results below are from Linux with Proton.
+**Native Windows gameplay is untested.** On a Windows 11 NTFS VM, a non-elevated user verified installation, all four preset hashes, and byte-exact stock restoration using a copy of the supported Steam executable. The gameplay and ultrawide results below are from Linux with Proton.
 
-The +50% preset passed offline regression testing at **2560×1440**, **2560×1080** and **5120×1440** on Fedora KDE Wayland with Steam and Proton. Testing covered gameplay rendering, UI proportions, camera collision in confined spaces and doorways, lock-on and release, bonfire travel, mouse and controller navigation, and save persistence after quitting and relaunching. All four camera presets passed visual gameplay testing at 5120×1440. The installed release build passed its final offline gameplay launch after a fresh install. Testing used Fedora 44, KDE Plasma on Wayland, Steam with Proton, and an AMD Radeon RX 7900 XTX.
+The +50% preset passed offline regression testing at **2560×1440**, **2560×1080** and **5120×1440** on Fedora KDE Wayland with Steam and Proton. Testing covered gameplay rendering, UI proportions, camera collision in confined spaces and doorways, lock-on and release, bonfire travel, mouse and controller navigation, and save persistence after quitting and relaunching. All four camera presets passed visual gameplay testing at 5120×1440. The v1.0.0 release passed an offline gameplay launch after a fresh install. Testing used Fedora 44, KDE Plasma on Wayland, Steam with Proton, and an AMD Radeon RX 7900 XTX.
 
 - The title logo, artwork and some text stretch on ultrawide. The background covers the screen.
 - The bright seated bonfire effect can show vertical seams.
