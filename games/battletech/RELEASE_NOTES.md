@@ -1,16 +1,38 @@
-# BATTLETECH Ultrawide Fix v1.0.0
+# BATTLETECH Ultrawide Fix v1.1.0
 
-Initial release for the Linux and Windows editions of BATTLETECH on Steam, build **20387569** (1.9.1-686R).
+BATTLETECH 1.9.1-686R · Steam build **20387569**
 
-- Enables exact 32:9 modes and adds the validated desktop resolution when Unity omits it.
-- Recovers a lost terrain sky visibility texture after resolution changes.
-- Fits cinematics proportionally while removing encoded bars only from verified movies.
-- Preserves the full menu animation with Feathered Blur at 32:9.
+This version runs through the game's built-in **Mods** menu. The same [universal ZIP](https://github.com/FartmanAndBurps/UltrawideFixes/releases/download/battletech-v1.1.0/battletech-ultrawide-v1.1.0.zip) works with the Linux and Windows game files. It contains one mod folder with a DLL and `mod.json`. The game supplies Harmony. The mod leaves the installed game assemblies untouched.
 
-The GUI installs all four fixes. Existing development users should note that CLI `install` now selects the same set. Use `install-ultrawide` for resolution alone. **Update** replaces custom selections. **Restore Original** returns to the verified original DLL.
+**Coming from v1.0.0?** Close the game and use **Restore Original** in the old installer before enabling v1.1.0. Verify the original DLL and keep the backup. See [migration and rollback](MIGRATION.md). The [legacy v1.0.0 release](https://github.com/FartmanAndBurps/UltrawideFixes/releases/tag/battletech-v1.0.0) remains available for individual fixes and alternative menu layouts.
 
-**Proton first launch** · Apply a different resolution, then reapply native fullscreen with unsupported resolutions disabled. The game can initially display the right selection while rendering at a lower size.
+## What changed
 
-Gameplay was tested at 5120×1440 on native Linux and under Proton/DXVK. The unsigned standalone Windows installer was tested on Windows 11. **Native Windows gameplay remains unverified.** Other assembly rewrites are unsupported and runtime mods may conflict.
+- All four fixes load together. They add exact 32:9 modes, restore terrain after resizing, fit cinematics proportionally and preserve the full menu animation with Feathered Blur.
+- The fix remembers an explicitly applied fullscreen 32:9 choice. Switching global Mods off and quitting normally clears that marker, so a deliberate lower selection can survive re-enabling Mods. HBS handles settings persistence.
+- The manifest sets `IsSaveAffecting` to `false`. Keep any other mods your saves require enabled.
+- Startup checks detect the tested v1.0.0 patches and report conflicts or incomplete cleanup. Exit completely before retrying a failed load.
 
-See [the installation guide](README.md) for download checks, backup recovery and known limitations.
+## Start playing
+
+1. Back up your saves, settings and mods. Verify the [ZIP checksum](https://github.com/FartmanAndBurps/UltrawideFixes/releases/download/battletech-v1.1.0/SHA256SUMS) and extract the `BattletechUltrawide` folder into the [mods directory for your platform](README.md#install).
+2. Enable global **Mods** and **BattletechUltrawide**, save, confirm and restart the game.
+3. In **Settings → Video**, leave **Enable Unsupported Resolutions** off and apply your preferred fullscreen resolution. Exit normally and check it on the next launch. Reapply 32:9 after a disabled or failed session if needed.
+
+**First launch after migration.** A 5120×1440 window can still have 3440×1440 selected. If applying the selected row has no effect, apply another supported mode first. Under Proton the displayed image can differ from the rendering size until restart. Menu animation may depend on Steam's video cache.
+
+ZIP SHA-256
+
+```text
+420849043a4baba537d68fed0164821e6320bad7bc6eec96dbe56a1c95cdea54  battletech-ultrawide-v1.1.0.zip
+```
+
+## Compatibility
+
+Gameplay was verified at 5120×1440 on native Linux and under Proton 11 with DXVK, using the built-in HBS loader and Harmony 1.2.0.1. The final ZIP also passed manual gameplay testing on native Linux.
+
+After switching global Mods off and back on, the game kept the resolutions selected while Mods were off. These included 3440×1440 on Linux, 2560×1440 under Proton and 1920×1080 on both. Test careers saved and reloaded across the switch.
+
+Native Windows gameplay, live Steam Cloud conflict handling and multiple monitors remain unverified. **ModTek and HarmonyX are untested.** Their compatibility layers may hide patches from Harmony's registry, limiting detection of duplicates and other resolution patches.
+
+To remove the fix, close the game and move the `BattletechUltrawide` folder outside the mods directory. Keep other mods and HBS caches intact.

@@ -1,0 +1,9 @@
+{
+  "Name": "BattletechUltrawide",
+  "Version": "1.1.0",
+  "Description": "32:9 resolutions, terrain recovery, proportional cinematics and a feathered main menu background. Restore the original assembly before enabling.",
+  "Enabled": true,
+  "IsSaveAffecting": false,
+  "DLL": "BattletechUltrawide.dll",
+  "DLLEntryPoint": "BattletechUltrawide.Entry.Init"
+}
