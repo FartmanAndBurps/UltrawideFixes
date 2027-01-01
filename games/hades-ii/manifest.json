@@ -1,0 +1,7 @@
+{
+  "name": "HadesIIUltrawideHUD",
+  "version_number": "1.0.0",
+  "website_url": "",
+  "description": "HUD Improved: a configurable ultrawide gameplay HUD with optional hero meters and cooldown readiness alerts.",
+  "dependencies": ["Hell2Modding-Hell2Modding-1.0.125"]
+}

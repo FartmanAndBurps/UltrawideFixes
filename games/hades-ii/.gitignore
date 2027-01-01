@@ -1,0 +1,21 @@
+# Local game and loader data
+.stage2b-private/
+ReturnOfModding/
+plugins_data/
+config/
+saves/
+backup/
+backups/
+*.cfg
+*.sav
+*.sav.*
+*.zip
+*.log
+*.bak
+*.dll
+*.exe
+dist/
+.env
+.env.*
+*.pem
+*.key
